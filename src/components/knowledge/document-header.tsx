@@ -1,12 +1,14 @@
 "use client";
 
+import { FocusSettings } from "./focus-settings";
+import type { useFocusMode } from "./use-focus-mode";
 import Link from "next/link";
 import { type Ref, type ReactNode } from "react";
-import { MessageSquare, MoreHorizontal, PanelRight } from "lucide-react";
+import { Minimize2, MessageSquare, MoreHorizontal, PanelRight } from "lucide-react";
 import { toggleFullWidth, useFullWidth } from "./use-full-width";
 import { ActionIcon } from "@/components/actions/action-icon";
 import { ActionMenuItems } from "@/components/actions/action-menu";
-import type { Action } from "@/components/actions/action-registry";
+import { FOCUS_MODE_SHORTCUT, type Action } from "@/components/actions/action-registry";
 import { Badge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
 import { MenuCheckboxItem, MenuContent, MenuRoot, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
@@ -33,6 +35,7 @@ export function DocumentHeader({
   titleControl,
   editorActions,
   focusMode,
+  writingTools = false,
   editHint,
   wordCount,
   showFullWidth = true,
@@ -49,7 +52,8 @@ export function DocumentHeader({
   beforeTitle?: ReactNode;
   /** The editor's own: its save status and the Markdown toggle, before Share. */
   editorActions?: ReactNode;
-  focusMode?: { active: boolean; toggle: () => void };
+  writingTools?: boolean;
+  focusMode?: ReturnType<typeof useFocusMode>;
   /** A first-visit cue that the text itself is the editor; kept in the metadata row, not the article. */
   editHint?: ReactNode;
   /** Words on the page, shown beside when it was updated, always, ahead of the edit hint (the hint is not drawn below `sm`, where both would wrap, and its going moves nothing); omitted where it is not counted. */
@@ -91,13 +95,24 @@ export function DocumentHeader({
           the rest of the header scrolls away. It is 48px tall, centred on the same line as the rail's and the
           explorer's first rows, so the three columns share one top edge. It sits outside <header> so that sticky is bounded by the whole
           document rather than by the header's own height. */}
-      <div data-focus-mode={focusMode?.active || undefined} data-pinned={pinned || undefined} className="z-10 bg-kh-bg lg:sticky lg:top-0">
+      <div data-focus-mode={focusMode?.active || undefined}
+        data-focus-pinned={focusMode?.pinned || undefined}
+        data-focus-font={focusMode?.font} data-focus-size={focusMode?.size}
+        data-focus-narrow={focusMode?.narrow || undefined}
+        data-focus-relaxed={focusMode?.relaxed || undefined} data-pinned={pinned || undefined} className="z-10 bg-kh-bg lg:sticky lg:top-0">
       <div className="kh-reading-column kh-document-toolbar flex min-h-12 min-w-0 items-center justify-between gap-1 py-2 sm:gap-3">
         {focusMode?.active
-          ? <button type="button" className={buttonClasses({ variant: "ghost", size: "sm" })} onClick={focusMode.toggle}>Exit focus mode</button>
+          ? <Tooltip label="Exit focus mode" shortcut={FOCUS_MODE_SHORTCUT}>
+              <button type="button" aria-label="Exit focus mode" aria-keyshortcuts={FOCUS_MODE_SHORTCUT}
+                className={buttonClasses({ variant: "ghost", icon: true, className: "max-lg:size-11" })}
+                onPointerDown={event => event.preventDefault()} onClick={focusMode.toggle}>
+                <Minimize2 className="size-4" aria-hidden="true" />
+              </button>
+            </Tooltip>
           : <DocumentBreadcrumb segments={breadcrumb} />}
         <div className="flex shrink-0 items-center gap-1">
           {editorActions}
+          {focusMode?.active && <FocusSettings focus={focusMode} writingTools={writingTools} />}
           {!focusMode?.active && <>
           {onShareClick ? (
             <Tooltip label="Share link…">
@@ -132,6 +147,7 @@ export function DocumentHeader({
               </button>
             </Tooltip>
           ) : null}
+          </>}
           {onDetailsClick ? (
           <Tooltip label="Details" shortcut="Meta+I Control+I">
             <button
@@ -145,14 +161,15 @@ export function DocumentHeader({
             </button>
           </Tooltip>
           ) : null}
-          {hasActions || showFullWidth ? (
+          {!focusMode?.active && <>
+          {hasActions || showFullWidth || focusMode ? (
             <MenuRoot>
-              <MenuTrigger aria-label="Document actions" className={buttonClasses({ variant: "ghost", icon: true, className: hasActions ? "" : "hidden sm:inline-flex" })}>
+              <MenuTrigger aria-label="Document actions" className={buttonClasses({ variant: "ghost", icon: true, className: hasActions || focusMode ? "" : "hidden sm:inline-flex" })}>
                 <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
               </MenuTrigger>
               <MenuContent align="end" className="w-56">
                 {hasActions ? <ActionMenuItems actions={actions} onRun={onRunAction} /> : null}
-                {focusMode && <MenuCheckboxItem checked={focusMode.active} onCheckedChange={focusMode.toggle}>Focus mode</MenuCheckboxItem>}
+                {focusMode && <MenuCheckboxItem aria-keyshortcuts={FOCUS_MODE_SHORTCUT} checked={focusMode.active} onCheckedChange={focusMode.toggle}>Focus mode</MenuCheckboxItem>}
                 {showFullWidth ? <>
                   {hasActions ? <MenuSeparator className="hidden sm:block" /> : null}
                   <MenuCheckboxItem className="hidden sm:flex" checked={fullWidth} onCheckedChange={toggleFullWidth}>Full width</MenuCheckboxItem>
