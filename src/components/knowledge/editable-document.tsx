@@ -1,8 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui/toast";
+import { RenameImpact } from "./rename-impact";
+import { scrollToDocumentHash } from "./use-scroll-to-hash";
+import { LinkEditingContext } from "./link-editing";
 import { DocumentDetailClient } from "./document-inspector";
 import { OwnerReviewPanel } from "./owner-review-panel";
 import { AutosaveIndicator } from "./autosave-indicator";
@@ -65,6 +68,7 @@ export function EditableDocument({ detail, markdown, metadata, revisionId, userI
   const initialTitle = typeof metadataTitle === "string" && metadataTitle.trim() ? metadataTitle.trim() : detail.title;
   const [content, setContent] = useState<DocumentContent>({ title: initialTitle, markdown });
   const [savedRevision, setSavedRevision] = useState(revisionId);
+  const [headingAliases, setHeadingAliases] = useState(detail.inspectorData.headingAliases);
   const [savedTitle, setSavedTitle] = useState(detail.title);
   const lastSavedTitle = useRef(detail.title);
   const [savedAt, setSavedAt] = useState(detail.updatedAt);
@@ -82,6 +86,8 @@ export function EditableDocument({ detail, markdown, metadata, revisionId, userI
     router.refresh();
   }, [router]);
   const [outline, setOutline] = useState(detail.outline);
+  const [words, setWords] = useState(() => countWords(markdown));
+  const measured = useRef(markdown);
   const [ready, setReady] = useState(false);
   // A press on the stand-in finishes on the stand-in. Swapping the editor in between its down and up
   // splits them across two elements, and the browser then clicks neither: a link pressed as the page
@@ -94,6 +100,7 @@ export function EditableDocument({ detail, markdown, metadata, revisionId, userI
   const [source, setSource] = useState(false);
   const [failed, setFailed] = useState(false);
   const wasSource = useRef(false);
+  const returningCaret = useRef<number | null>(null);
   // One owner for the source toggle: the header button, the editor's captured key and the
   // page-level key all go through this, so none can run a second updater over the same press.
   const toggleSource = useRef<(flush?: boolean) => void>(() => {});
@@ -116,6 +123,8 @@ export function EditableDocument({ detail, markdown, metadata, revisionId, userI
   const persistent = useRef<PersistentDraft | null>(null);
   const staleDraftBase = useRef<{ revisionId: string | null } | null>(null);
   const pending = useRef(false);
+  const snapshotTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const snapshotDeadline = useRef(0);
   const composing = useRef(false);
   /** A conflict met during composition is merged once it ends: replacing the document under an IME loses the candidate. */
   const settleRef = useRef<() => void>(undefined);
@@ -159,6 +168,7 @@ export function EditableDocument({ detail, markdown, metadata, revisionId, userI
   }
 
   function flushEditor() {
+    clearTimeout(snapshotTimer.current);
     if (!pending.current || !editor.current || sourceRef.current || discardingRef.current || failed) return;
     const next = editor.current.getMarkdown();
     pending.current = false;
@@ -169,6 +179,8 @@ export function EditableDocument({ detail, markdown, metadata, revisionId, userI
   }
   toggleSource.current = (flush = true) => {
     if (flush) flushEditor();
+    const field = sourceTextarea.current;
+    if (field) returningCaret.current = field.selectionDirection === "backward" ? field.selectionStart : field.selectionEnd;
     setSource(value => {
       // sourceRef is not the view state: it stays true after leaving so the editor can take the
       // edited Markdown once, then the effect at the bottom clears it.
@@ -225,6 +237,7 @@ export function EditableDocument({ detail, markdown, metadata, revisionId, userI
         if (!live) return;
         acknowledgedRevisionNo.current = revision.revisionNo;
         setSavedRevision(revision.revisionId);
+        if (revision.headingAliases) setHeadingAliases(revision.headingAliases);
         const title = resolve(snapshot).title || "Untitled";
         // A new title is named in the tree at once, not on the next 30-second refresh, and without a refetch.
         if (title !== lastSavedTitle.current) window.dispatchEvent(new CustomEvent<DocumentRenamed>(DOCUMENT_RENAMED, { detail: { documentId: detail.inspectorData.documentId, title } }));
@@ -334,7 +347,7 @@ export function EditableDocument({ detail, markdown, metadata, revisionId, userI
     // newer revision when it comes back, so the next keystroke does not start from an old one. Only
     // while nothing here is unsaved: the refresh is adopted by the effect below, never over input.
     const catchUp = () => {
-      if (live && !writer.dirty && !writer.error) router.refresh();
+      if (live && !pending.current && !writer.dirty && !writer.error) router.refresh();
     };
     const saves = typeof BroadcastChannel === "function" ? new BroadcastChannel("kh:document-saved") : null;
     savesRef.current = saves;
@@ -392,9 +405,14 @@ export function EditableDocument({ detail, markdown, metadata, revisionId, userI
     queue.current?.pause(!loaded || !authorization.current || !!recovery || composing.current);
   }, [loaded, confirmed, access.actions.canWrite, access.workspace.lifecycleState, recovery]);
   useEffect(() => {
+    // The server already supplied the initial outline. Coalesce source edits too.
+    if (content.markdown === measured.current) return;
     const timer = setTimeout(() => {
       void import("@/shared/markdown/outline").then(({ extractOutline }) => {
-        if (!cancelled) setOutline(extractOutline(content.markdown));
+        if (cancelled) return;
+        measured.current = content.markdown;
+        setWords(countWords(content.markdown));
+        setOutline(extractOutline(content.markdown));
       });
     }, 300);
     let cancelled = false;
@@ -403,7 +421,14 @@ export function EditableDocument({ detail, markdown, metadata, revisionId, userI
   // Ordinary autosaves never replace the editor DOM.
   useEffect(() => {
     if (ready && !source && editor.current && sourceRef.current) {
-      try { editor.current.replaceMarkdown(content.markdown); sourceRef.current = false; }
+      try {
+        editor.current.replaceMarkdown(content.markdown);
+        sourceRef.current = false;
+        if (returningCaret.current !== null) {
+          editor.current.restoreSourceCaret(content.markdown, returningCaret.current);
+          returningCaret.current = null;
+        }
+      }
       catch { setFailed(true); }
     }
   }, [source, ready, content.markdown]);
@@ -420,6 +445,7 @@ export function EditableDocument({ detail, markdown, metadata, revisionId, userI
     applyExternalText(markdown);
     setContent(next);
     setSavedTitle(detail.title);
+    setHeadingAliases(detail.inspectorData.headingAliases);
     setSavedAt(detail.updatedAt);
     acknowledgedRevisionNo.current = detail.inspectorData.selectedRevisionNo;
     setSavedRevision(revisionId);
@@ -427,16 +453,16 @@ export function EditableDocument({ detail, markdown, metadata, revisionId, userI
   const { renderCode, renderCorner, colourCode } = useCodeRendering(content.markdown);
   useEffect(() => {
     if (!ready || source || failed || !window.location.hash) return;
-    const id = decodeURIComponent(window.location.hash.slice(1));
-    document.querySelector('[role="region"][aria-label="Document content"]')?.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "start" });
+    scrollToDocumentHash(headingAliases);
   }, [ready, source, failed]);
   // Source is a peer view, not a fallback: entering it puts the caret in the field, leaving it returns to the text.
   useLayoutEffect(() => {
     if (!source && !failed) return;
     const textarea = sourceTextarea.current;
     if (!textarea) return;
+    const offset = !failed && editor.current ? editor.current.sourceOffset(textarea.value) : textarea.value.length;
+    textarea.setSelectionRange(offset, offset);
     textarea.focus();
-    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
   }, [source, failed]);
   useLayoutEffect(() => {
     const leaving = wasSource.current && !source;
@@ -451,7 +477,7 @@ export function EditableDocument({ detail, markdown, metadata, revisionId, userI
   useEffect(() => {
     if (!loaded || failed || recovery) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || composing.current) return;
       // Same rule as the editor's own handler: a list key on the layouts where Shift-7 types "/" is
       // the editor's, not this one. (A target outside the editor is never a list key.)
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key !== "/" || event.isComposing || event.keyCode === 229) return;
@@ -548,8 +574,6 @@ export function EditableDocument({ detail, markdown, metadata, revisionId, userI
     // Only if the tab is still ours: a page the reader has gone to may have named it already.
     return () => { if (document.title === named) document.title = app; };
   }, [displayTitle]);
-  // Counted when the Markdown changes, not on every render.
-  const words = useMemo(() => countWords(content.markdown), [content.markdown]);
   /** Enter, or ArrowDown on the last line, in the title: on to the start of the content (never a line break in the title). */
   function leaveTitle() {
     if (source || failed) {
@@ -654,6 +678,7 @@ export function EditableDocument({ detail, markdown, metadata, revisionId, userI
   }
 
   const article = <>
+    <RenameImpact previous={detail.title} title={displayTitle} links={detail.inspectorData.links} />
     {editable && <EditingNotice userId={userId} documentId={detail.inspectorData.documentId} />}
     {recovery && <p role="status" className="mb-3 text-body-sm">
       This document changed while you were away. Saving is paused. Preview the draft to restore it or save a copy.
@@ -687,13 +712,13 @@ export function EditableDocument({ detail, markdown, metadata, revisionId, userI
     }} onBlur={() => flushEditor()} onKeyDownCapture={event => {
       // The page-level listener may have taken this key already; its preventDefault alone would not
       // stop this React capture listener.
-      if (event.defaultPrevented) return;
-      if ((event.metaKey || event.ctrlKey) && event.key === "/" && !isListKey(event) && !event.nativeEvent.isComposing && !failed) {
+      if (event.defaultPrevented || composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+      if ((event.metaKey || event.ctrlKey) && event.key === "/" && !isListKey(event) && !failed) {
         event.preventDefault();
         toggleSource.current();
         return;
       }
-      if ((event.metaKey || event.ctrlKey) && (event.key === "s" || event.key === "Enter") && !event.nativeEvent.isComposing) {
+      if ((event.metaKey || event.ctrlKey) && (event.key === "s" || event.key === "Enter")) {
         // In a to-do, and in a toggle's title, Mod-Enter is also the editor's (it ticks the item, or opens and closes
         // the toggle: keys spec decision 4, small-keys spec decision 1): a key already prevented never reaches
         // ProseMirror's keymap, so only the save happens here.
@@ -704,7 +729,7 @@ export function EditableDocument({ detail, markdown, metadata, revisionId, userI
       {!source && !failed && <DocumentPosition ready={ready} userId={userId} documentId={detail.inspectorData.documentId} />}
       {!ready && !source && !failed && !recovery ? standIn : null}
       <Article tabIndex={-1} data-review-document={ready && !source && !failed ? "" : undefined} hidden={source || failed || !ready}>
-        {loaded && Editor && !failed && <Editor caretKey={"kh:caret:" + userId + ":" + detail.inspectorData.documentId} titleMeta onNotice={(message) => showToast({ message, tone: "danger" })} reviewMarkdown={ready && !source && !recovery ? content.markdown : undefined} renderCode={renderCode} renderCorner={renderCorner} colourCode={colourCode} links={links} workspaceId={detail.inspectorData.workspaceId} documentId={detail.inspectorData.documentId}
+        {loaded && Editor && !failed && <Editor caretKey={"kh:caret:" + userId + ":" + detail.inspectorData.documentId} titleMeta onNotice={(message) => showToast({ message, tone: "danger" })} snapshotPending={pending.current} reviewMarkdown={ready && !source && !recovery ? content.markdown : undefined} renderCode={renderCode} renderCorner={renderCorner} colourCode={colourCode} links={links} workspaceId={detail.inspectorData.workspaceId} documentId={detail.inspectorData.documentId}
           transfer={{
             notify: showToast,
             sourceCurrent: id => !!writer && alive.current && authorization.current && !sourceRef.current &&
@@ -726,10 +751,21 @@ export function EditableDocument({ detail, markdown, metadata, revisionId, userI
             if (standInPressed.current || pressArea.current?.querySelector(":active")) revealAfterPress.current = true;
             else setReady(true);
           }} onFail={() => setFailed(true)} onUserEdit={() => {
-            pending.current = true;
-            // ProseMirror calls this during transaction application; serialize after it has committed.
-            queueMicrotask(() => { if (alive.current) flushRef.current(); });
-          }} onMarkdown={() => { if (pending.current) flushEditor(); }} />}
+            // Signal dirty immediately, serialize once after a burst. Continuous
+            // typing still updates recovery and feeds the autosave queue. Allow
+            // more time for long notes where a single full serialization can
+            // span multiple keystrokes. Leave a second for the autosave delay.
+            const large = content.markdown.length >= 100_000;
+            if (!pending.current) {
+              pending.current = true;
+              snapshotDeadline.current = performance.now() + (large ? 4000 : 1000);
+              queueMicrotask(() => { if (alive.current && pending.current) render(value => value + 1); });
+            }
+            clearTimeout(snapshotTimer.current);
+            snapshotTimer.current = setTimeout(() => {
+              if (alive.current && !composing.current) flushRef.current();
+            }, Math.max(0, Math.min(large ? 500 : 200, snapshotDeadline.current - performance.now())));
+          }} />}
       </Article>
       {(source || failed) && <textarea ref={sourceTextarea} aria-label="Markdown" value={content.markdown} disabled={!editable}
         spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder="Write in Markdown. Start with # to name the document."
@@ -748,8 +784,20 @@ export function EditableDocument({ detail, markdown, metadata, revisionId, userI
       <ArchiveEmptyNote cancel workspaceId={detail.inspectorData.workspaceId} documentId={detail.inspectorData.documentId}
         sourceId={detail.inspectorData.sourceId} revisionId={revisionId} />}
   </>;
-  return <DocumentDetailClient {...detail} title={displayTitle} updatedAt={savedAt} onInspect={refreshMetadata} onKeepVersion={editable && !recovery ? keepVersion : undefined}
-    inspectorData={{ ...detail.inspectorData, revisions, selectedRevisionNo: revisions.find(item => item.id === savedRevision)?.revisionNo ?? detail.inspectorData.selectedRevisionNo }}
+  function replaceLinks(expected: string, markdown: string) {
+    if (!editable || !authorization.current || recovery || composing.current || discardingRef.current) return false;
+    flushEditor();
+    const previous = queue.current?.current;
+    if (!previous || previous.markdown !== expected) return false;
+    applyExternalText(markdown);
+    const title = carryTitle(resolve(previous), resolve({ ...previous, markdown }), previous.title);
+    change({ title, markdown });
+    return true;
+  }
+  const linkEditing = editable && !recovery && (ready || source || failed)
+    ? { markdown: content.markdown, replace: replaceLinks } : null;
+  return <LinkEditingContext.Provider value={linkEditing}><DocumentDetailClient {...detail} title={displayTitle} updatedAt={savedAt} onInspect={refreshMetadata} onKeepVersion={editable && !recovery ? keepVersion : undefined}
+    inspectorData={{ ...detail.inspectorData, headingAliases, revisions, selectedRevisionNo: revisions.find(item => item.id === savedRevision)?.revisionNo ?? detail.inspectorData.selectedRevisionNo }}
     breadcrumb={[...detail.breadcrumb.slice(0, -1), { label: displayTitle }]} outline={source || failed ? [] : outline}
     contentOwnsTitle={markdownOpensWithHeading(content.markdown)}
     metaInArticle={markdownOpensWithHeading(content.markdown) && !source && !failed}
@@ -759,7 +807,7 @@ export function EditableDocument({ detail, markdown, metadata, revisionId, userI
     titleControl={resolved.source !== "H1" ? <textarea ref={titleInput} name="title" aria-label="Title" value={content.title} disabled={!editable || titleHandoffPending} maxLength={512} rows={1}
       onChange={event => change({ ...queue.current!.current, title: event.target.value })}
       onKeyDown={event => {
-        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+        if (composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
         if (event.key === "Enter") {
           event.preventDefault();
           if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) event.currentTarget.blur();
@@ -780,5 +828,5 @@ export function EditableDocument({ detail, markdown, metadata, revisionId, userI
     <ConfirmDialog open={discarding} onOpenChange={setDiscarding} title="Discard your unsaved changes?"
       description="Download your changes first if you want to keep them. Loading the latest version will discard the text in this editor."
       confirmLabel="Discard and load latest" cancelLabel="Keep editing" onConfirm={loadSavedVersion} />
-  </DocumentDetailClient>;
+  </DocumentDetailClient></LinkEditingContext.Provider>;
 }
