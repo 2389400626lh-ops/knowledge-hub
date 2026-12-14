@@ -71,11 +71,13 @@ export function userGuideContent(locale:GuideLocale,options:{taskSearch?:boolean
         "在 Focus settings 開啟 Remember mode for this note，讓這篇筆記下次沿用離開前的模式。窄欄、寬鬆行距與工具列常駐設定會套用到此瀏覽器的所有專注模式筆記。",
         "編輯時，Paragraph spotlight 會淡化游標所在區塊以外的內容。Typewriter scrolling 會在輸入或以方向鍵移動時，讓目前這一行靠近畫面中央。兩者可在 Focus settings 分別開啟。",
         "在空白筆記選 Start from a template，也能把自訂 Markdown 模板存到這個瀏覽器。Home 的 Empty notes 可逐篇檢查、封存未使用的筆記。",
-        "在表格儲存格貼上試算表範圍會自動擴充列與欄。手機工具列可用 Pin shortcut 將常用按鈕移到最前面。",
+        "在表格儲存格貼上試算表範圍會自動擴充列與欄。窄螢幕手機點 ⋯（More formatting）可切換工具，也可用 Pin shortcut 將常用按鈕移到最前面。",
         "移動文件時可選 New folder… 建立目的地。最近用過的資料夾會排在前面。",
       ]},{title:"未讀、裝置紀錄與草稿的差別",items:[
         "開啟目前版本會更新閱讀紀錄，不代表已讀完；文章再次同步更新後可能重新出現未讀。",
         "收藏、草稿與編輯紀錄保存到帳號；Recent 裡的最近開啟保存在裝置，換瀏覽器可能不同。",
+        "同一篇筆記在其他分頁有更新時，系統會嘗試合併不同段落的修改。儲存衝突時選 Compare changes，舊草稿則選 Preview draft，查看與已儲存版本的差異。",
+        "Save a copy 會另存到 Notes，保留原筆記。若要用自己的內容取代已儲存的版本，選 Keep my version 或 Restore draft，再確認取代。",
         "未保存草稿不列入文章統計或匯出。",
       ]},{title:"搜尋篩選與 Copy for Agent",items:[
         "Search 的進階篩選可依路徑（例如 docs/runbooks）與更新日期（Updated from／Updated to）縮小範圍。",
@@ -226,11 +228,13 @@ export function userGuideContent(locale:GuideLocale,options:{taskSearch?:boolean
         "In Focus settings, choose Remember mode for this note to reopen it in the mode you left it in. Narrow column, Relaxed spacing and Always show toolbar apply across notes in focus mode on this browser.",
         "When editing, Paragraph spotlight dims the blocks around your cursor. Typewriter scrolling keeps the current line near the middle as you type or use the arrow keys. Turn on either option in Focus settings.",
         "Choose Start from a template in a blank note. Custom Markdown templates stay in this browser. On Home, open Empty notes to review and archive unused notes.",
-        "Paste a spreadsheet range into a table cell to extend the table. On a phone, use Pin shortcut to move a favorite tool to the front.",
+        "Paste a spreadsheet range into a table cell to extend the table. On narrow phones, tap ⋯ (More formatting) to switch tools. Pin shortcut moves a favorite tool to the front.",
         "Choose New folder… while moving a document to create a destination. Recently used folders appear first.",
       ]},{title:"Unread updates, device history and drafts",items:[
         "Opening the current revision updates its read record, not whether you finished reading. A later synced revision may become unread again.",
         "Favorites, drafts and edits follow your account. Recently opened articles in Recent are stored on this device and may differ in another browser.",
+        "Edits to separate paragraphs can merge automatically. If saving stops, use Compare changes for a conflict or Preview draft for an older draft to see what changed.",
+        "Save a copy creates a separate note in Notes. To replace the saved text, select Keep my version or Restore draft and confirm.",
         "Unsaved drafts are excluded from article counts and export.",
       ]},{title:"Search filters and Copy for Agent",items:[
         "Advanced Search filters narrow results by path (for example docs/runbooks) and by update date (Updated from / Updated to).",
