@@ -1,0 +1,22 @@
+{
+  "capturedDate": "2026-12-14",
+  "commit": "2cbcfda02318cd58ba01d002ec4ee3cc1a314f69",
+  "buildId": "Y3YXIkto_1UBuzo9kaSG7",
+  "desktop": "1440x880",
+  "mobile": "390x844",
+  "account": "Local E2E user",
+  "dataset": "Fictional research project. The overview shows five Notes, two Agent Documents and three files in a synced folder.",
+  "sha256": {
+    "public/sample-wiki/tour/agent.png": "d5dd9a9d1899a7053dc88ffb8717f02343ce4964163196344a1fc777cb3955ac",
+    "public/sample-wiki/tour/dark.png": "1d5a9f5762c1100e412e9495a13c9d3f9a957335816331362498af72ebf55eed",
+    "public/sample-wiki/tour/editor.png": "8ba1cd686e6500e2fccd7d18606cc5834b978a7b3aec1b37bac4c4d2a120c5e4",
+    "public/sample-wiki/tour/focus.png": "e46f6f4c3dfe21cdc7b7c4a4f5e82e423a892f70408f221cf7dd68c73c28d12c",
+    "public/sample-wiki/tour/folder.png": "2a472b9e029004adc1cdc044347c08310a2f097e7305b1d44965e367020c5c45",
+    "public/sample-wiki/tour/graph.png": "17b50160c43a0cde1ad231cf6d499a582933e6b947efd0878dad5e52d5569a00",
+    "public/sample-wiki/tour/phone.png": "e9147b4a59b6c7259d943ea6e347786cd73a132790b7b68fa372d496a72c802c",
+    "public/sample-wiki/tour/sources.png": "3d4f47b9a743a5cfff9cf2d90cc1e89b0a7e000f46fe754495ce3d8d481dd430",
+    "docs/images/social-preview.png": "1d8c22047fe70fc5f0f44026de24133d23ad2db70703b0d4f1d5e2403cb5e21f",
+    "docs/images/blocks-and-links.gif": "3be984b8446f80275f2308b8055d5b8c87c2aad5c18c042bbe5b701383f9e534",
+    "docs/images/sources-dark.png": "5fb2114fb5e1014c2cbb23e7ba6895ae664e9c3e20318dd5abdce5d61dc5cac5"
+  }
+}
