@@ -2,9 +2,9 @@
 
 <h1>Knowledge Hub</h1>
 
-**Three ways to build a self-hosted Markdown knowledge base.**
+**A self-hosted Markdown workspace for humans and AI agents.**
 
-Write notes, bring in documents from AI agents and sync existing folders. Search, link and share them in one workspace.
+Write notes, connect ideas, and turn AI-generated documents into shared knowledge.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/mike840609/knowledge-hub/phase2-dev-gate.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI)](https://github.com/mike840609/knowledge-hub/actions/workflows/phase2-dev-gate.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
@@ -13,11 +13,13 @@ Write notes, bring in documents from AI agents and sync existing folders. Search
 
 **English** · [繁體中文](README.zh-TW.md)
 
-[**Take a tour**](https://knowledge-hub-pied.vercel.app/sample-wiki/tour.html) · [Live demo (sign-in)](https://knowledge-hub-pied.vercel.app/) · [Quick start](#quick-start) · [Self-host](docs/deployment.md) · [Docs](docs/README.md)
+[**Explore the demo ↗**](https://knowledge-hub-pied.vercel.app/sample-wiki/tour.html) · [**Try it live ↗**](https://knowledge-hub-pied.vercel.app/) · [Quick start](#quick-start) · [Documentation](docs/README.md)
+
+The tour is open to everyone. The live app requires sign-in.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/sources-dark.png">
-  <img src="public/sample-wiki/tour/sources.png" width="100%" alt="Knowledge maps to Notes, Agent to Agent Documents, and Sync Folder to Synced folders in the same sidebar">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/sources-dark.webp">
+  <img src="docs/images/sources.webp" width="100%" alt="Knowledge maps to Notes, Agent to Agent Documents, and Sync Folder to Synced folders in the same sidebar">
 </picture>
 
 </div>
@@ -53,6 +55,13 @@ Open [My Space](http://127.0.0.1:3000/) and choose **Import folder → Try with 
 
 ## Screenshots
 
+<a href="docs/images/note-links.png">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/note-connections-dark.webp">
+    <img src="docs/images/note-connections.webp" width="100%" alt="One note. A network of ideas. The Links panel shows the local graph and four backlinks for Designing a better search.">
+  </picture>
+</a>
+
 <details>
 <summary>Watch a heading and a wikilink take shape (10-second GIF)</summary>
 
@@ -60,23 +69,20 @@ Open [My Space](http://127.0.0.1:3000/) and choose **Import folder → Try with 
 
 </details>
 
-| Focus on one note | Explore linked notes |
-| --- | --- |
-| [![Focus mode](public/sample-wiki/tour/focus.png)](public/sample-wiki/tour/focus.png) | [![Knowledge graph](public/sample-wiki/tour/graph.png)](public/sample-wiki/tour/graph.png) |
-
-[Mobile editor](public/sample-wiki/tour/phone.png) · [How the screenshots were made](docs/images/README.md)
+[Focus mode](public/sample-wiki/tour/focus.png) · [Workspace graph](public/sample-wiki/tour/graph.png) · [Mobile editor](public/sample-wiki/tour/phone.png) · [How the screenshots were made](docs/images/README.md)
 
 ## Knowledge Hub for AI agents
 
-Use [Claude Code or OpenCode](docs/task-export-setup.md) to review a Markdown proposal.
+**Draft. Review. Refine. Repeat.**
 
-```mermaid
-flowchart LR
-    A["/hub-push"] --> B["Share and invite comments"]
-    B --> C["/hub-feedback"] --> D["/hub-revise"]
-```
+Draft a Markdown proposal with [Claude Code or OpenCode](docs/task-export-setup.md), invite reviewers in Knowledge Hub, then ask your agent to apply their feedback locally.
 
-Inspect the local diff before pushing again. Use `/hub-search` and `/hub-read` for context or `/hub-export` to save a task result.
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/images/agent-review-cycle-mobile.webp">
+  <img src="docs/images/agent-review-cycle.webp" width="100%" alt="Push a draft with /hub-push and share it with reviewers in the Hub. Read comments with /hub-feedback, revise locally with /hub-revise, then check the diff before pushing again.">
+</picture>
+
+Check the local diff before pushing again. Use `/hub-search` and `/hub-read` for context or `/hub-export` to save a task result.
 
 Bindings can read active documents and task results across My Space. Document writes are limited to **Agent Documents**. New comments require `KM_REVIEW_WRITES_ENABLED=true`.
 
