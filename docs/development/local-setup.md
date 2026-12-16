@@ -28,6 +28,33 @@ npm run dev
 
 The Compose service is published only on `127.0.0.1:3307`. The development database is `hcm_km_dev`; the example credentials are local development values and must not be reused as production credentials.
 
+### Troubleshooting a local MariaDB port conflict
+
+If `docker compose up -d --wait mariadb` (or `make bootstrap` / `make db-up`) fails with a port-binding error such as:
+
+```text
+Error response from daemon: Ports are not available: exposing port TCP 127.0.0.1:3307 -> 127.0.0.1:0: Bind for 127.0.0.1:3307 failed: port is already allocated
+```
+
+Another local container or process is already listening on host port `3307`. First run a read-only check to see which Docker container is publishing that port:
+
+```sh
+docker ps --filter "publish=3307"
+```
+
+Keep the three port settings distinct when resolving the conflict:
+
+- **Host port (`127.0.0.1:3307` in `compose.yaml`)**: the loopback port exposed on your machine (`ports: ["127.0.0.1:3307:3306"]`). This is the port that conflicts on the host.
+- **Container port (`3306` in `compose.yaml`)**: MariaDB's internal port inside the container. Leave this as `3306`.
+- **Local `.env` database ports (`KM_DB_PORT` and `KM_TEST_DB_PORT`)**: the ports that the app and test scripts connect to on `127.0.0.1` (both default to `3307` in `.env.example`).
+
+To resolve the conflict without resetting or losing local database data:
+
+1. **Preferred**: stop the unrelated container or local process using `127.0.0.1:3307`, then re-run `make db-up` (or `docker compose up -d --wait mariadb`).
+2. **Alternative (if `3307` must stay in use)**: change only the host side of the mapping in `compose.yaml` to an unused loopback port (for example, `127.0.0.1:3308:3306`), set `KM_DB_PORT=3308` and `KM_TEST_DB_PORT=3308` in your local `.env`, and run `docker compose up -d --wait mariadb`.
+
+`make db-down` and `docker compose down` preserve the named `hcm_km_mariadb_data` volume; do not pass `-v` / `--volumes` unless you intentionally want to wipe local data. Keep any machine-specific port override local and avoid committing private environment settings.
+
 ## Local identity and fixtures
 
 Local identity is enabled only when `KM_LOCAL_IDENTITY_ENABLED=true` and is read from the four `KM_LOCAL_*` variables. It is server configuration, not a login form, so the browser cannot choose a different person.
