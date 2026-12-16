@@ -20,7 +20,7 @@ import { taskCheckbox } from "./task-checkbox";
 import { FindBar } from "./find-bar";
 import { findReplace, type FindController } from "./find-replace";
 import type { LinkTargetsView } from "@/modules/knowledge/application/knowledge-link-service";
-import { createMarkdownEditor, type MarkdownEditor } from "./editor-core";
+import { createMarkdownEditor, type MarkdownEditor, type EditorOptions } from "./editor-core";
 import { selectionToolbar, storedLinkTarget } from "./selection-toolbar";
 import { wikiLinkSuggest } from "./wikilink-suggest";
 import { codeColourPlugin, codeColourKey, RECOLOUR, type CodeColour } from "./code-colour";
@@ -46,6 +46,7 @@ const isDiagram = (language: string) => language === "mermaid";
 const doneButton = (entry: { setEditing: (value: boolean) => void }, place: string) => <button type="button" className={`whitespace-nowrap text-caption text-kh-text-muted hover:text-kh-text ${place}`} onClick={() => entry.setEditing(false)}>Done editing code</button>;
 
 export type RenderedEditorProps = {
+  takeOpening?: EditorOptions["takeOpening"];
   caretKey?: string;
   transfer?: TransferHost;
   /** The Workspace whose documents `[[` offers. */
@@ -329,7 +330,10 @@ export function RenderedEditor(props: RenderedEditorProps) {
     const caretKey = latest.current.caretKey;
     const languageMemory = $prose(codeLanguageMemory);
     const openedWith = latest.current.markdown;
+    const opening = new AbortController();
     createMarkdownEditor({
+      openingSignal: opening.signal,
+      takeOpening: latest.current.takeOpening,
       root: host,
       initialDocumentKey: caretKey ? JSON.stringify([latest.current.workspaceId, caretKey]) : undefined,
       markdown: openedWith,
@@ -366,6 +370,7 @@ export function RenderedEditor(props: RenderedEditorProps) {
     );
     return () => {
       cancelled = true;
+      opening.abort();
       stopWaiting();
       const editor = editorRef.current;
       editorRef.current = null;
