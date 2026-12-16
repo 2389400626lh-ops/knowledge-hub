@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { ExpandDiagram } from "./expand-diagram";
 import { codeAsWritten } from "./copy-code-button";
 import { DIAGRAM_REASONS, diagrams, readTheme, subscribeTheme, type DiagramOutcome } from "./mermaid-queue";
 
@@ -24,6 +25,7 @@ export function MermaidBlock({ children, hint }: { children?: ReactNode; hint?: 
   const asked = useRef<{ theme: string; index: number; text: string } | null>(null);
   const request = useRef(0);
   const [outcome, setOutcome] = useState<DiagramOutcome | null>(null);
+  const [large, setLarge] = useState(false);
   const theme = useSyncExternalStore(subscribeTheme, readTheme, () => "");
 
   useLayoutEffect(() => {
@@ -78,6 +80,7 @@ export function MermaidBlock({ children, hint }: { children?: ReactNode; hint?: 
       if (mine !== request.current) return;
       // Not an answer about this source: Mermaid may load next time, so the next refresh asks again.
       if ("reason" in result && result.reason === DIAGRAM_REASONS.unloaded) asked.current = null;
+      setLarge(!!element.querySelector("code[data-large-diagram]"));
       setOutcome(result);
     });
   }, [theme, children]);
@@ -92,6 +95,20 @@ export function MermaidBlock({ children, hint }: { children?: ReactNode; hint?: 
   }, []);
 
   const drawn = outcome && "drawn" in outcome ? outcome.drawn : null;
+  const preview = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // A two-dimensional graph can have an empty top-left corner. Keep the
+    // start of a single row or column, and center graphs that overflow both.
+    const box = preview.current;
+    if (!large || !drawn || !box) return;
+    const x = box.scrollWidth - box.clientWidth;
+    const y = box.scrollHeight - box.clientHeight;
+    if (x > 0 && y > 0) {
+      box.scrollLeft = x / 2;
+      box.scrollTop = y / 2;
+    }
+  }, [drawn, large]);
+
   return (
     <figure ref={figure} data-mermaid
       className={outcome ? "flow-root" : "flow-root min-h-60"}
@@ -102,7 +119,7 @@ export function MermaidBlock({ children, hint }: { children?: ReactNode; hint?: 
         overflow: "auto",
       } : undefined}>
       {drawn && (
-        <div className="my-4 w-full overflow-x-auto">
+        <div ref={preview} className="my-4 w-full overflow-x-auto">
           {/* eslint-disable-next-line @next/next/no-img-element -- a blob: URL this page made; next/image has nothing to optimise. */}
           <img data-diagram src={drawn.url} width={drawn.width} height={drawn.height} alt={`Diagram (${drawn.type}). Its source follows.`} className="max-w-none" />
         </div>
@@ -113,6 +130,7 @@ export function MermaidBlock({ children, hint }: { children?: ReactNode; hint?: 
         <summary className={drawn ? "kh-focus-ring rounded-md text-body-sm font-medium text-kh-text-muted print:hidden" : "hidden"}>Source</summary>
         {children}
       </details>
+      {drawn && large && <ExpandDiagram drawing={drawn} />}
       {outcome && "reason" in outcome && (
         <p data-diagram-reason className="-mt-2 mb-4 text-caption text-kh-text-muted">
           {outcome.reason}
