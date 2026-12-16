@@ -2,7 +2,7 @@
 import { editorViewCtx } from "@milkdown/kit/core";
 import { undo } from "@milkdown/kit/prose/history";
 import { NodeSelection, TextSelection } from "@milkdown/kit/prose/state";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMarkdownEditor, type MarkdownEditor } from "@/components/knowledge/editor/editor-core";
 import { FIND_MATCH_LIMIT, findReplace, type FindController } from "@/components/knowledge/editor/find-replace";
 import { extractDocumentLinks } from "@/modules/knowledge/domain/document-links";
@@ -458,4 +458,50 @@ describe("the links a saved document holds", () => {
     expect(editor.getMarkdown()).toBe("Read [[Needle]] and thread, [[Needle#Setup|needle]].\n");
     expect(links(editor.getMarkdown())).toEqual(links(markdown));
   });
+});
+
+it("paints dense matches outside the DOM and clears them on replace, undo and close", async () => {
+  const { find, root, view } = await open("word ".repeat(120));
+  const groups = new Map<string, Set<AbstractRange>>();
+  vi.stubGlobal("CSS", { ...globalThis.CSS, highlights: groups });
+  vi.stubGlobal("Highlight", Set);
+  vi.stubGlobal("StaticRange", class { constructor(data: StaticRangeInit) { Object.assign(this, data); } });
+  try {
+    expect(search(find, "word").total).toBe(120);
+    expect(root.querySelectorAll(".kh-find-match")).toHaveLength(1);
+    expect(groups.get("kh-find-results")?.size).toBe(119);
+    find.step(1);
+    expect(selected(view)).toBe("word");
+    find.replaceAll("item");
+    expect(groups.size).toBe(0);
+    expect(undo(view.state, view.dispatch)).toBe(true);
+    expect(groups.get("kh-find-results")?.size).toBe(119);
+    find.close();
+    expect(groups.size).toBe(0);
+  } finally {
+    find.close();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("shows long-note query counts now, coalesces painting, and flushes before stepping or replacing", async () => {
+  const { find, view, root } = await open("cat car cat " + "filler ".repeat(1800));
+  find.open();
+  vi.useFakeTimers();
+  try {
+    find.setQuery("ca", true);
+    find.setQuery("cat", true);
+    expect(find.getSnapshot()).toMatchObject({ query: "cat", total: 2 });
+    expect(root.querySelector(".kh-find-match")).toBeNull();
+    vi.advanceTimersByTime(140);
+    expect(root.querySelectorAll(".kh-find-match")).toHaveLength(2);
+    find.setQuery("car", true);
+    find.step(1);
+    expect(selected(view)).toBe("car");
+    find.setQuery("cat", true);
+    find.replaceAll("dog");
+    expect(view.state.doc.textContent.startsWith("dog car dog ")).toBe(true);
+    vi.advanceTimersByTime(200);
+    expect(find.getSnapshot().total).toBe(0);
+  } finally { vi.useRealTimers(); }
 });
