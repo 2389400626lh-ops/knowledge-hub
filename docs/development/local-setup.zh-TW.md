@@ -28,6 +28,33 @@ npm run dev
 
 Compose 服務只對 `127.0.0.1:3307` 開放。開發資料庫為 `hcm_km_dev`；範例憑證僅供本機開發，不得作為正式環境憑證。
 
+### 排解本機 MariaDB 連接埠衝突
+
+若執行 `docker compose up -d --wait mariadb`（或 `make bootstrap`／`make db-up`）時出現如下的連接埠綁定錯誤：
+
+```text
+Error response from daemon: Ports are not available: exposing port TCP 127.0.0.1:3307 -> 127.0.0.1:0: Bind for 127.0.0.1:3307 failed: port is already allocated
+```
+
+表示本機已有其他容器或程序佔用主機連接埠 `3307`。請先執行唯讀指令檢查是哪個 Docker 容器正在發布該連接埠：
+
+```sh
+docker ps --filter "publish=3307"
+```
+
+排解衝突時請區分以下三個連接埠設定：
+
+- **主機連接埠（`compose.yaml` 中的 `127.0.0.1:3307`）**：對本機開放的 loopback 連接埠（`ports: ["127.0.0.1:3307:3306"]`），也是在本機發生衝突的連接埠。
+- **容器內部連接埠（`compose.yaml` 中的 `3306`）**：MariaDB 在容器內部監聽的連接埠，保持 `3306` 不需修改。
+- **本機 `.env` 資料庫連接埠（`KM_DB_PORT` 與 `KM_TEST_DB_PORT`）**：應用程式與測試腳本連線到 `127.0.0.1` 時使用的連接埠（在 `.env.example` 中預設皆為 `3307`）。
+
+若要在不重設、不遺失本機資料庫資料的情況下排除衝突：
+
+1. **建議做法**：停止正在佔用 `127.0.0.1:3307` 的其他容器或本機程序，再重新執行 `make db-up`（或 `docker compose up -d --wait mariadb`）。
+2. **替代做法（若 `3307` 必須保留給其他服務）**：只修改 `compose.yaml` 映射中的主機連接埠為未使用的本機連接埠（例如 `127.0.0.1:3308:3306`），並在本機 `.env` 同步設定 `KM_DB_PORT=3308` 與 `KM_TEST_DB_PORT=3308`，接著執行 `docker compose up -d --wait mariadb`。
+
+`make db-down` 與 `docker compose down` 都會保留具名 volume `hcm_km_mariadb_data`；除非刻意要清除本機資料，否則切勿加上 `-v`／`--volumes`。任何依個人機器調整的連接埠覆寫請只留在本機，不要提交私有環境設定。
+
 ## 本機身分與 fixtures
 
 只有設定 `KM_LOCAL_IDENTITY_ENABLED=true` 才會啟用本機身分，身分取自四個 `KM_LOCAL_*` 變數。它是伺服器設定，不是登入表單，因此瀏覽器無法選擇其他人。
