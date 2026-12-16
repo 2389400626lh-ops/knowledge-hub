@@ -1,5 +1,6 @@
 "use client";
 
+import { DESKTOP_NOTE_MEDIA, listenForNoteIntent } from "./note-prefetch";
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { bufferTyping, plainClick } from "./typing-ahead";
 import Link from "next/link";
@@ -63,6 +64,21 @@ export function SourceSidebar({ workspaceId, source, defaultSourceId, collection
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { access, confirmed } = useWorkspaceAuthorization();
+  // In the drawer a tap has no preceding hover. Keep Next's viewport
+  // prefetch there so its loading boundary is ready when the drawer closes.
+  const [viewportPrefetch, setViewportPrefetch] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia?.(DESKTOP_NOTE_MEDIA);
+    if (!media) return;
+    const update = () => setViewportPrefetch(!media.matches);
+    update();
+    media.addEventListener?.("change", update);
+    return () => media.removeEventListener?.("change", update);
+  }, []);
+  useEffect(() => {
+    if (viewportPrefetch || !confirmed || !router?.prefetch) return;
+    return listenForNoteIntent(workspaceId, (href, options) => router.prefetch(href, options));
+  }, [confirmed, pathname, router, viewportPrefetch, workspaceId]);
   // Only My Space's owner has links to be reminded of; the route refuses anyone else.
   const canShareSources = !onRetrySources && confirmed && access.workspace.type === "PERSONAL" && access.isPersonalOwner;
   const { folderIds: sharedFolderIds, sourceIds } = useSharedTargets(workspaceId, canShareSources);
@@ -167,7 +183,7 @@ export function SourceSidebar({ workspaceId, source, defaultSourceId, collection
     return (
       <MenuItem
         key={key}
-        render={<Link href={`/w/${workspaceId}/knowledge/${document.sourceId}/${document.documentId}${showArchived ? "?includeArchived=true" : ""}`} prefetch={selected ? false : undefined} aria-current={selected ? "page" : undefined} aria-describedby={document.ownership === "SOURCE_MANAGED" ? readOnlyDescriptionId : undefined} />}
+        render={<Link href={`/w/${workspaceId}/knowledge/${document.sourceId}/${document.documentId}${showArchived ? "?includeArchived=true" : ""}`} prefetch={selected || !viewportPrefetch ? false : undefined} data-note-prefetch={selected ? undefined : ""} aria-current={selected ? "page" : undefined} aria-describedby={document.ownership === "SOURCE_MANAGED" ? readOnlyDescriptionId : undefined} />}
         className={selected ? "bg-kh-bg-selected font-medium text-kh-selected-text" : ""}
       >
         {document.pageIcon ? <span className="shrink-0 text-body leading-none" aria-hidden="true">{document.pageIcon}</span> : <FileText size={14} className="shrink-0" aria-hidden="true" />}
@@ -350,6 +366,7 @@ export function SourceSidebar({ workspaceId, source, defaultSourceId, collection
                   selectedDocumentId={candidate.id === source?.id ? selectedDocumentId : undefined}
                   revealLayoutKey={String(filterOpen)}
                   includeArchived={showArchived}
+                  viewportPrefetch={viewportPrefetch}
                   query={candidate.name.toLowerCase().includes(needle) ? "" : query}
                   favoriteDocumentIds={favoriteDocumentIds}
                   sharedFolderIds={sharedFolderIds}
