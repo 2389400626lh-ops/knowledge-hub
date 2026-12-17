@@ -43,6 +43,14 @@ make dev
 
 開啟 [My Space](http://127.0.0.1:3000/)，選擇 **Import folder → Try with a sample wiki**，預覽後按 **Apply** 即可探索筆記之間的連結。
 
+**首次啟動檢查清單**（確認本機安裝已就緒）：
+
+- [ ] **開啟 My Space**：`http://127.0.0.1:3000/` 正常載入，側邊欄顯示預設的 **Notes** 來源。
+- [ ] **建立並儲存測試筆記**：新增一篇標題為 `Smoke test note` 的筆記，輸入示範文字（例如 `Local install verified.`），待儲存完成後重新整理頁面，確認內容仍保留。
+- [ ] **下載 Markdown**：將該測試筆記匯出／下載為 Markdown，確認 `.md` 檔案包含剛才的示範文字。
+
+若任一步驟失敗，請參考[疑難排解](docs/troubleshooting.zh-TW.md)。
+
 [完整安裝步驟與不使用 make 的方式](docs/getting-started.zh-TW.md)
 
 > [!IMPORTANT]
