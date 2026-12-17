@@ -152,6 +152,30 @@ nowhere else; every other document stays read-only to it.
 
 Use `/hub-revise docs/rfc-login.md <documentId>` to apply open feedback to the local file. Review the diff and any deferred discussions, then request `/hub-push` when ready.
 
+**Example: one `/hub-revise` pass on a fictional proposal (`docs/rfc-login.md`)**
+
+1. **Local Markdown excerpt before review:**
+
+<!-- example-content -->
+```markdown
+## Session timeout
+Sessions expire after 8 hours of inactivity and return the user to `/login`.
+```
+
+2. **Open reviewer question in Knowledge Hub:**
+   > "What happens if the session expires while a draft has unsaved edits? Please state whether the form is preserved."
+
+3. **Resulting local diff after `/hub-revise docs/rfc-login.md doc-example-001`:**
+
+<!-- example-content -->
+```diff
+ ## Session timeout
+-Sessions expire after 8 hours of inactivity and return the user to `/login`.
++Sessions expire after 8 hours of inactivity and return the user to `/login`, preserving unsaved form input in local storage until sign-in completes.
+```
+
+4. **Inspect before pushing:** `/hub-revise` updates only the local file, reports which threads were applied or deferred, and leaves Hub threads open. Review the before/after diff (in the Agent's summary or via `git diff docs/rfc-login.md`), then run `/hub-push docs/rfc-login.md` explicitly when you are ready to save the new revision to the Hub.
+
 - `knowledge-hub doc new --file <path> [--title <title>] [--agent <name>]` uploads
   a new document and prints its URL, document ID and revision ID. The Agent passes
   `--agent` with its own name (`claude-code`, `opencode`, or another).
