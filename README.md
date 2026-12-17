@@ -43,6 +43,14 @@ make dev
 
 Open [My Space](http://127.0.0.1:3000/) and choose **Import folder → Try with a sample wiki**. Preview the changes and click **Apply** to explore linked notes.
 
+**First-run checklist** (confirm your local install is ready):
+
+- [ ] **My Space loads**: `http://127.0.0.1:3000/` opens with the default **Notes** source in the sidebar.
+- [ ] **Create and save a test note**: add a note titled `Smoke test note` with a sample line (for example, `Local install verified.`), wait for the save indicator, then reload the page and confirm the text is still there.
+- [ ] **Export Markdown**: download the test note as Markdown and verify the `.md` file opens with your sample text.
+
+If any step fails, see [Troubleshooting](docs/troubleshooting.md).
+
 [Full setup and alternatives without make](docs/getting-started.md)
 
 > [!IMPORTANT]
