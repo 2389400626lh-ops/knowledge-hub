@@ -84,6 +84,30 @@ it("cancels if the network becomes metered or the row becomes selected", () => {
   expect(prefetch).not.toHaveBeenCalled();
 });
 
+it("skips prefetch while offline or on 2g and slow-2g, then prefetches once a normal connection returns", () => {
+  vi.stubGlobal("navigator", { onLine: false });
+  enter();
+  vi.advanceTimersByTime(120);
+  link.dispatchEvent(new PointerEvent("pointerout", { bubbles: true }));
+
+  vi.stubGlobal("navigator", { onLine: true, connection: { effectiveType: "2g" } });
+  enter();
+  vi.advanceTimersByTime(120);
+  link.dispatchEvent(new PointerEvent("pointerout", { bubbles: true }));
+
+  vi.stubGlobal("navigator", { onLine: true, connection: { effectiveType: "slow-2g" } });
+  enter();
+  vi.advanceTimersByTime(120);
+  expect(prefetch).not.toHaveBeenCalled();
+
+  vi.stubGlobal("navigator", { onLine: true, connection: { effectiveType: "4g" } });
+  link.dispatchEvent(new PointerEvent("pointerout", { bubbles: true }));
+  enter();
+  vi.advanceTimersByTime(120);
+  expect(prefetch).toHaveBeenCalledTimes(1);
+  expect(prefetch).toHaveBeenCalledWith(link.pathname, { kind: "auto" });
+});
+
 it("bounds repeated and distinct requests during rapid browsing", () => {
   vi.advanceTimersByTime(10_001);
   for (let i = 0; i < 12; i++) {
