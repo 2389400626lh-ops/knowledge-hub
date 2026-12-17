@@ -17,19 +17,38 @@ workspaces cannot access these statistics or their detail pages.
 - Unread updates: distinct active synced documents whose current revision has a
   permanent Added/Updated journal event newer than the user's read revision.
   Moves alone and legacy imports without journal entries do not invent unread events.
-- Personal notes: Hub-managed published documents, including Markdown uploads.
+- Knowledge includes Hub notes and Markdown uploads. Agent covers the
+  `AGENT_DOCUMENTS` source. Folder Sync covers applied folder imports.
+- Reading coverage counts active documents opened at any revision, once per
+  document. The Unopened documents list under Agent insights uses the same all-time definition.
 - Archived: published documents that are archived or belong to archived sources,
   counted once.
-- Recent changes: distinct documents per Added/Updated/Archived label from applied
-  syncs in a rolling 7 or 30 × 24-hour window. Categories may overlap; these are
-  recorded historical events rather than counts of current document status.
+- Recent changes counts distinct documents per action over 7 or 30 calendar
+  days through today in Taipei (UTC+8). Each document can appear in multiple
+  columns. Daily additions use the first addition during the period. Hub and
+  Agent documents use creation dates, saved revisions after the first, and
+  current document archive dates. Restoring a document clears its archive date.
+  Folder Sync uses recorded changes from applied syncs.
+- Agent insights groups recorded creates and revisions by the reported agent
+  name. Unspecified covers anonymous writes. The total counts each document
+  once per action across all agents. Manual edits to the Agent source count
+  in Recent changes only. Task results are separate.
 - Sync outcomes: the latest completed Applied/Failed attempt per active folder.
   Previewed runs do not replace the completed outcome.
 - Awaiting Apply: the current user's unexpired, ready, blocker-free previews.
   Existing sources must remain active and match the preview's source version.
   Initial folder previews are included.
 
-The distribution displays the largest three folders plus an aggregate for the
+Knowledge sources displays whole percentages that sum to 100% for a non-empty
+library. Ties in largest-remainder rounding follow the legend order. Coverage
+uses a separate denominator for each source.
+
+Hover or focus a Daily additions bar to see all three source counts. Use the
+arrow keys to move between dates. Agent contribution bars use a shared scale
+based on the largest combined created and updated counts. A document created
+and then updated during the period contributes to both segments.
+
+Synced folders displays the largest three folders plus an aggregate for the
 remaining folders, with the last successful sync time. Detail pages use UUID
 keyset pagination (50 articles or sources per page) and display current saved
 documents. Old syncs lacking permanent change records are identified explicitly.
