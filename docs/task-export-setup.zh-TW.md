@@ -115,6 +115,30 @@ knowledge-hub status
 
 輸入 `/hub-revise docs/rfc-login.md <documentId>`，讓 Agent 依未結案的留言修訂本機檔案。看過差異與待確認的討論後，再用 `/hub-push` 上傳。
 
+**範例：在虛構提案（`docs/rfc-login.md`）執行一次 `/hub-revise`**
+
+1. **審閱前的本機 Markdown 節錄：**
+
+<!-- example-content -->
+```markdown
+## Session timeout
+Sessions expire after 8 hours of inactivity and return the user to `/login`.
+```
+
+2. **審閱者在 Knowledge Hub 留下的未解決問題：**
+   > 「如果草稿有尚未儲存的編輯時 session 過期，會發生什麼事？請說明表單內容是否會保留。」
+
+3. **執行 `/hub-revise docs/rfc-login.md doc-example-001` 後的本機 diff：**
+
+<!-- example-content -->
+```diff
+ ## Session timeout
+-Sessions expire after 8 hours of inactivity and return the user to `/login`.
++Sessions expire after 8 hours of inactivity and return the user to `/login`, preserving unsaved form input in local storage until sign-in completes.
+```
+
+4. **推送前先檢視修改：** `/hub-revise` 只會修改本機檔案、回報每個討論串已套用或暫緩，並維持 Hub 上的討論串開啟。請先檢視前後差異（看 Agent 顯示的 diff 摘要或執行 `git diff docs/rfc-login.md`），確認無誤後再明確輸入 `/hub-push docs/rfc-login.md`，才會把新 revision 存回 Hub。
+
 - `knowledge-hub doc new --file <path> [--title <title>] [--agent <name>]` 上傳新文件，並印出 URL、文件 ID 與 revision ID。Agent 會用自己的名稱（`claude-code`、`opencode` 或其他）作為 `--agent`。
 - `knowledge-hub doc update --file <path>` 為先前上傳過的文件儲存新 revision。指令會依檔案與 binding 記下文件與最後看到的 revision，並以它作為 base。若 Hub 之後已有更新，這次更新會被拒絕（`REVISION_CONFLICT`，結束碼 4），而不是覆寫：用 `knowledge-hub doc pull <id> --out <拉取副本>` 取得最新 revision，把它整合進你的檔案，再以該次 pull 印出的 revisionId 作為 `--base` 重新執行 `doc update`。
 - **檔案沒有紀錄時**（換了新機器、紀錄遺失）：`doc update` 會說明並且不寫入任何東西。用 `knowledge-hub doc list` 依標題找到文件（超過 100 份時改從文件網址取得 ID），`doc pull` 成一份拉取副本，把 Hub 上的版本（包含標題與 frontmatter）整合進你的檔案，再執行 `knowledge-hub doc attach --doc <id> --base <revisionId> --file <你的檔案>`。拉取副本請放在 git 會忽略的暫存目錄（目錄裡放一個內容為 `*` 的 `.gitignore`），不要提交、上傳或 attach 它，用完就刪除。attach 不會寫入 Hub，只是記錄這個檔案。只有在檔案原本記到錯的文件時才加 `--replace`。base 絕不能取自 `doc list`、`feedback` 或 `read`。
