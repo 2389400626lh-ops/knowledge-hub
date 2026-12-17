@@ -24,6 +24,22 @@ function harness(
 }
 
 describe("a block that is drawn", () => {
+  it("only selects Dagre for small, inspected flowcharts", async () => {
+    const type = (source: string) => source.startsWith("flowchart") ? "flowchart-v2" : "sequence";
+    const layouts: Array<string | undefined> = [];
+    const { queue } = harness(undefined, async () => ({
+      inspect: async source => ({ type: type(source) }),
+      render: async (_id, source, layout) => {
+        layouts.push(layout);
+        return { svg: svg(), diagramType: type(source) };
+      },
+    }));
+    await queue.draw({}, 0, "flowchart LR\nA-->B");
+    await queue.draw({}, 1, "flowchart LR\n" + Array.from({ length: 41 }, (_, i) => "N" + i).join("-->"));
+    await queue.draw({}, 2, "sequenceDiagram\nA->>B: Hello");
+    expect(layouts).toEqual(["dagre", undefined, undefined]);
+  });
+
   it("becomes a URL, with the type Mermaid names and the size its viewBox gives, rounded up", async () => {
     const { queue } = harness();
     expect(await queue.draw({}, 0, "flowchart LR\nA-->B")).toEqual({ drawn: { url: "blob:1", type: "flowchart-v2", width: 121, height: 60 } });
