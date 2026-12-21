@@ -1,9 +1,13 @@
 import { SHARED_DOCUMENT_ID } from "./share-paths";
 
 const SHARED_READ = /^\/s\/[A-Za-z0-9_-]{1,128}$/;
-/** A shared page or its opening route, with an optional folder `?d=<uuid>` and/or discussion `?thread=<uuid>` query (folder share spec §4). */
+const FOLDER_QUERY = `d=${SHARED_DOCUMENT_ID}(?:&thread=${SHARED_DOCUMENT_ID})?`;
 const SHARED_RETURN = new RegExp(
-  `^/s/[A-Za-z0-9_-]{1,128}(?:/open)?(?:\\?(?:d=${SHARED_DOCUMENT_ID}(?:&thread=${SHARED_DOCUMENT_ID})?|thread=${SHARED_DOCUMENT_ID}))?$`,
+  `^/s/[A-Za-z0-9_-]{1,128}(?:/open)?(?:\\?(?:${FOLDER_QUERY}|thread=${SHARED_DOCUMENT_ID}))?$`,
+);
+// Only the Hub's share reader uses ?d= inside a workspace. It still requires a session.
+const WORKSPACE_FOLDER_RETURN = new RegExp(
+  `^/w/[A-Za-z0-9-]+/shares/[A-Za-z0-9_-]{1,128}\\?${FOLDER_QUERY}$`,
 );
 const WORKSPACE_RETURN = new RegExp(
   `^/w/[A-Za-z0-9-]+(?:/[A-Za-z0-9._~/-]*)?(?:\\?thread=${SHARED_DOCUMENT_ID})?$`,
@@ -37,7 +41,7 @@ export function isSharedReturn(value: string): boolean {
 export function safeReturnTo(value: string | null | undefined): string {
   if (!value || value === "/") return "/";
   if (value.startsWith("//") || value.includes("..") || value.includes("\\")) return "/";
-  if (WORKSPACE_RETURN.test(value) || isSharedReturn(value)) return value;
+  if (WORKSPACE_RETURN.test(value) || WORKSPACE_FOLDER_RETURN.test(value) || isSharedReturn(value)) return value;
   return "/";
 }
 
@@ -55,11 +59,11 @@ export function googleGate(input: {
   if (input.hasSession) return { kind: "allow" };
   if (input.pathname.startsWith("/api/")) return { kind: "unauthorized" };
 
-  // Keep only known safe return queries (`?d=` / `?thread=` on shared routes, `?thread=` on workspace routes); any other query is dropped.
+  // Drop an unsupported query without losing an otherwise valid destination.
   const withQuery = `${input.pathname}${input.search}`;
   const requested = input.pathname === "/"
     ? new URLSearchParams(input.search).get("returnTo")
-    : isSharedReturn(withQuery) || WORKSPACE_RETURN.test(withQuery)
+    : safeReturnTo(withQuery) === withQuery
       ? withQuery
       : input.pathname;
   const target = safeReturnTo(requested);
