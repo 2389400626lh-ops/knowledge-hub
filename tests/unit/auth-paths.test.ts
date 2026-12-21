@@ -101,6 +101,53 @@ describe("returning to a shared folder page", () => {
   });
 });
 
+describe("returning to a discussion link (?thread=)", () => {
+  const threadId = "0192f3a4-5b6c-7d8e-9f01-abcdef012345";
+
+  it.each([
+    `/s/token?thread=${threadId}`,
+    `/s/token/open?thread=${threadId}`,
+    `/s/token?d=${uuid}&thread=${threadId}`,
+    `/s/token/open?d=${uuid}&thread=${threadId}`,
+  ])("SHARED_RETURN and safeReturnTo accept %s", (value) => {
+    expect(isSharedReturn(value)).toBe(true);
+    expect(safeReturnTo(value)).toBe(value);
+  });
+
+  it.each([
+    `/s/token/open?thread=not-a-uuid`,
+    `/s/token/open?d=${uuid}&thread=${threadId}&extra=1`,
+    `/s/token/open?thread=${threadId}&d=${uuid}`,
+    `/s/token/open?thread=${threadId.toUpperCase()}`,
+  ])("SHARED_RETURN and safeReturnTo refuse %s", (value) => {
+    expect(isSharedReturn(value)).toBe(false);
+    expect(safeReturnTo(value)).toBe("/");
+  });
+
+  it("preserves ?d= and ?thread= on shared /open links through googleGate", () => {
+    const search = `?d=${uuid}&thread=${threadId}`;
+    expect(googleGate({ pathname: "/s/tok/open", search, hasSession: false })).toEqual({
+      kind: "redirect",
+      location: `/login?returnTo=${encodeURIComponent(`/s/tok/open${search}`)}`,
+    });
+  });
+
+  it("preserves ?thread= on workspace document links through safeReturnTo and googleGate", () => {
+    const path = `/w/ws1/knowledge/src1/${uuid}`;
+    const search = `?thread=${threadId}`;
+    expect(safeReturnTo(`${path}${search}`)).toBe(`${path}${search}`);
+    expect(googleGate({ pathname: path, search, hasSession: false })).toEqual({
+      kind: "redirect",
+      location: `/login?returnTo=${encodeURIComponent(`${path}${search}`)}`,
+    });
+    expect(safeReturnTo(`${path}?thread=bad`)).toBe("/");
+    expect(googleGate({ pathname: path, search: "?thread=bad", hasSession: false })).toEqual({
+      kind: "redirect",
+      location: `/login?returnTo=${encodeURIComponent(path)}`,
+    });
+  });
+});
+
 describe("the task export ingest exemption", () => {
   const nonExempt = ["/api/task-results/ingest/", "/api/task-results/ingest/extra", "/api/task-results/Ingest", "/api/task-results/%69ngest", "/api/task-results"];
 
