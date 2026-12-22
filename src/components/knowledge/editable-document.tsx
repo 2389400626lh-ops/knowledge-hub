@@ -16,12 +16,13 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useWorkspaceAuthorization } from "@/components/shell/use-workspace-authorization";
 import { readStored, writeStored } from "@/components/shell/use-persisted-state";
-import { governanceFailure, governanceRequest, GovernanceError, transientSaveFailure } from "@/components/workspaces/governance-error";
+import { governanceFailure, governanceRequest, GovernanceError, GovernanceRequestError, transientSaveFailure } from "@/components/workspaces/governance-error";
 import { DocumentAutosave, type DocumentContent, type SavedRevision } from "@/lib/document-autosave";
 import { mergeSelection } from "./editor/merge-selection";
 import { mergeText } from "@/lib/merge-text";
 import dynamic from "next/dynamic";
 import { NoteTemplates } from "./note-templates";
+import { ImportMarkdown, canImportInto, type MarkdownFile } from "./import-markdown";
 import { ArchiveEmptyNote } from "./archive-empty-note";
 import { DocumentSkeleton } from "./knowledge-skeletons";
 import { DocumentPosition, readPosition } from "./document-position";
@@ -151,6 +152,11 @@ function CurrentDocument({ detail, markdown, metadata, revisionId, userId, perso
   const [comparison, setComparison] = useState<DocumentContent | null>(null);
   const comparing = useRef(false);
   const [discarding, setDiscarding] = useState(false);
+  /** A file is being saved into this empty note: nothing is typed until it is here. */
+  const [importing, setImporting] = useState(false);
+  /** The import on its way. The autosave writer knows nothing of it, so leaving and locking ask here too. */
+  const importFlight = useRef<Promise<void> | null>(null);
+  const focusImported = useRef(false);
   const [, render] = useState(0);
   const editor = useRef<MarkdownEditor | null>(null);
   const queue = useRef<DocumentAutosave | null>(null);
@@ -203,6 +209,27 @@ function CurrentDocument({ detail, markdown, metadata, revisionId, userId, perso
     }
   }
 
+  /** What the page shows of a revision this editor just saved, by typing or by importing a file. */
+  function recordSaved(title: string, revision: SavedRevision) {
+    acknowledgedRevisionNo.current = revision.revisionNo;
+    setSavedRevision(revision.revisionId);
+    if (revision.headingAliases) setHeadingAliases(revision.headingAliases);
+    // A new title is named in the tree at once, not on the next 30-second refresh, and without a refetch.
+    if (title !== lastSavedTitle.current) window.dispatchEvent(new CustomEvent<DocumentRenamed>(DOCUMENT_RENAMED, { detail: { documentId: detail.inspectorData.documentId, title } }));
+    lastSavedTitle.current = title;
+    setSavedTitle(title);
+    const createdAt = new Date();
+    setSavedAt(createdAt);
+    setLocalRevisions(previous => {
+      const preserved = revision.preservedRevision;
+      const retained = previous.filter(item => item.history?.state !== "WORKING" && item.id !== revision.revisionId && item.id !== preserved?.id);
+      if (preserved) retained.push({ ...preserved, createdAt: new Date(preserved.createdAt), history: preserved.history ? { ...preserved.history, windowStartedAt: preserved.history.windowStartedAt ? new Date(preserved.history.windowStartedAt) : null } : undefined });
+      return [...retained, { id: revision.revisionId, revisionNo: revision.revisionNo, createdAt, history: revision.history ? { ...revision.history, windowStartedAt: revision.history.windowStartedAt ? new Date(revision.history.windowStartedAt) : null } : undefined }];
+    });
+    savesRef.current?.postMessage({ documentId: detail.inspectorData.documentId, revisionId: revision.revisionId });
+    metadataDirty.current = true;
+  }
+
   function flushEditor() {
     clearTimeout(snapshotTimer.current);
     if (!pending.current || !editor.current || sourceRef.current || discardingRef.current || failed) return;
@@ -215,6 +242,8 @@ function CurrentDocument({ detail, markdown, metadata, revisionId, userId, perso
     change({ title: carryTitle(before, after, previous.title), markdown: next });
   }
   toggleSource.current = (flush = true) => {
+    // The offer, and the reason a file was refused, are in the rendered view.
+    if (importing) return;
     if (flush) flushEditor();
     const field = sourceTextarea.current;
     if (field) returningCaret.current = field.selectionDirection === "backward" ? field.selectionStart : field.selectionEnd;
@@ -238,6 +267,56 @@ function CurrentDocument({ detail, markdown, metadata, revisionId, userId, perso
       if (writer.current.markdown !== snapshot.markdown || writer.saved.markdown !== snapshot.markdown) throw new Error("The selected text changed. Cancel this comment and select the passage again.");
       return revision;
     } };
+  }
+  /**
+   * Fills this empty note with a file (`2026-12-22-import-markdown-into-new-note-design.md`). The server
+   * reads the title and properties out of it, so the page takes over what was stored, not what was sent.
+   */
+  function importFile(file: MarkdownFile): Promise<void> {
+    const flight = fillWithFile(file).finally(() => { if (importFlight.current === flight) importFlight.current = null; });
+    importFlight.current = flight;
+    return flight;
+  }
+  async function fillWithFile(file: MarkdownFile) {
+    flushEditor();
+    const writer = queue.current;
+    if (!writer || !editable || recovery || composing.current || !canImportInto(writer.current)) {
+      throw new GovernanceRequestError({ code: "NOT_EMPTY", message: "Only an empty note can take a file. Create a new note to import it." });
+    }
+    setImporting(true);
+    try {
+      // A cleared title may still be on its way.
+      const expected = await writer.saveCurrent();
+      const saved = await governanceRequest<SavedRevision & DocumentContent & { metadata: Record<string, unknown> }>(
+        `/api/documents/${detail.inspectorData.documentId}`, "PATCH", { ...file, expectedCurrentRevisionId: expected }, { notifyMutation: false });
+      rememberReplacement(expected, saved.revisionId);
+      if (!alive.current) return;
+      const next = { title: saved.title, markdown: saved.markdown };
+      // The answer can come after a version saved elsewhere since, which this page already shows.
+      if (acknowledgedRevisionNo.current > saved.revisionNo || !writer.adopt(next, saved.revisionId)) {
+        router.refresh();
+        return;
+      }
+      currentMetadata.current = saved.metadata;
+      setContent(next);
+      keepRecovery();
+      try { editor.current?.replaceMarkdown(next.markdown); } catch { setFailed(true); }
+      recordSaved(next.title, saved);
+      refreshMetadata();
+      focusImported.current = true;
+    } catch (error) {
+      if (!alive.current) {
+        // The writer went elsewhere in the Hub, and the button that would say it is gone.
+        showToast({ message: `${file.filename} was not imported. ${governanceFailure(error).message}`, tone: "danger" });
+      } else if (governanceFailure(error).code === "REVISION_CONFLICT") {
+        // The other text replaces this empty note, and the offer goes with it: say why somewhere that stays.
+        showToast({ message: "This note was changed somewhere else, so the file was not imported.", tone: "danger" });
+        router.refresh();
+      }
+      throw error;
+    } finally {
+      if (alive.current) setImporting(false);
+    }
   }
   const savesRef = useRef<BroadcastChannel | null>(null);
   const flushRef = useRef(flushEditor);
@@ -289,24 +368,7 @@ function CurrentDocument({ detail, markdown, metadata, revisionId, userId, perso
         // Clear remote recovery only after all current text has reached the document.
         if (!writer.dirty) void persistent.current?.flush();
         if (!live) return;
-        acknowledgedRevisionNo.current = revision.revisionNo;
-        setSavedRevision(revision.revisionId);
-        if (revision.headingAliases) setHeadingAliases(revision.headingAliases);
-        const title = resolve(snapshot).title || "Untitled";
-        // A new title is named in the tree at once, not on the next 30-second refresh, and without a refetch.
-        if (title !== lastSavedTitle.current) window.dispatchEvent(new CustomEvent<DocumentRenamed>(DOCUMENT_RENAMED, { detail: { documentId: detail.inspectorData.documentId, title } }));
-        lastSavedTitle.current = title;
-        setSavedTitle(title);
-        const createdAt = new Date();
-        setSavedAt(createdAt);
-        setLocalRevisions(previous => {
-          const preserved = revision.preservedRevision;
-          const retained = previous.filter(item => item.history?.state !== "WORKING" && item.id !== revision.revisionId && item.id !== preserved?.id);
-          if (preserved) retained.push({ ...preserved, createdAt: new Date(preserved.createdAt), history: preserved.history ? { ...preserved.history, windowStartedAt: preserved.history.windowStartedAt ? new Date(preserved.history.windowStartedAt) : null } : undefined });
-          return [...retained, { id: revision.revisionId, revisionNo: revision.revisionNo, createdAt, history: revision.history ? { ...revision.history, windowStartedAt: revision.history.windowStartedAt ? new Date(revision.history.windowStartedAt) : null } : undefined }];
-        });
-        savesRef.current?.postMessage({ documentId: detail.inspectorData.documentId, revisionId: revision.revisionId });
-        metadataDirty.current = true;
+        recordSaved(resolve(snapshot).title || "Untitled", revision);
         const previous = targets ?? savedLinks(markdown, analysis.signal);
         targets = savedLinks(snapshot.markdown, analysis.signal);
         void Promise.all([previous, targets]).then(([before, after]) => {
@@ -419,14 +481,17 @@ function CurrentDocument({ detail, markdown, metadata, revisionId, userId, perso
       const request = (event as CustomEvent<DocumentFlushRequest>).detail;
       if (request?.documentId !== detail.inspectorData.documentId) return;
       persist();
-      request.wait(writer.saveCurrent());
+      // A refused file leaves nothing to save, so the lock goes on after it.
+      const imported = importFlight.current?.catch(() => {});
+      request.wait(imported ? imported.then(() => writer.saveCurrent()) : writer.saveCurrent());
     };
     window.addEventListener(DOCUMENT_FLUSH_EVENT, flushForLock);
     const unload = (event: BeforeUnloadEvent) => {
       persist();
       // Asked only when what is unsaved cannot go with the page: too large for that request, a failed
       // or paused save (composing, recovering), or a save still in flight.
-      if (writer.dirty && !discardingRef.current && !writer.canSendOnLeave()) event.preventDefault();
+      // An import on its way is such a save too.
+      if (importFlight.current || (writer.dirty && !discardingRef.current && !writer.canSendOnLeave())) event.preventDefault();
     };
     window.addEventListener("pagehide", sendNow);
     window.addEventListener("beforeunload", unload);
@@ -591,7 +656,7 @@ function CurrentDocument({ detail, markdown, metadata, revisionId, userId, perso
   const lockedOut = error?.code === "DOCUMENT_LOCKED";
   const dirty = !!writer?.dirty || pending.current;
   const writable = loaded && authorization.current;
-  const editable = writable && !lockedOut;
+  const editable = writable && !lockedOut && !importing;
   const titleHandoffPending = !ready && !source && !failed && hasNewNoteDraft(detail.inspectorData.documentId);
   const status = !loaded ? "loading" : recovery ? "recovery" : error ? "error" : writer?.status === "saving" ? "saving" : dirty ? "pending" : "saved";
   // The page below already explains the recovery in full; the header's slot stays one short word.
@@ -643,6 +708,12 @@ function CurrentDocument({ detail, markdown, metadata, revisionId, userId, perso
     // Only if the tab is still ours: a page the reader has gone to may have named it already.
     return () => { if (document.title === named) document.title = app; };
   }, [displayTitle]);
+  // After the commit that makes the editor writable again: a read-only one takes no focus.
+  useEffect(() => {
+    if (importing || !focusImported.current) return;
+    focusImported.current = false;
+    editor.current?.focusStart();
+  }, [importing]);
   /** Enter, or ArrowDown on the last line, in the title: on to the start of the content (never a line break in the title). */
   function leaveTitle() {
     if (source || failed) {
@@ -723,7 +794,7 @@ function CurrentDocument({ detail, markdown, metadata, revisionId, userId, perso
   // The title is edited where it is read, so there is no Rename control: a button for it
   // only repeats what the title (or the opening H1) already does.
   const markdownToggle = <Tooltip label={source || failed ? "Show the rendered editor" : "Show Markdown source"} shortcut="Meta+/ Control+/">
-    <Button type="button" variant="ghost" icon aria-label="Markdown source" aria-keyshortcuts="Meta+/ Control+/" aria-pressed={source || failed} data-pressed={source || failed} disabled={!loaded || failed}
+    <Button type="button" variant="ghost" icon aria-label="Markdown source" aria-keyshortcuts="Meta+/ Control+/" aria-pressed={source || failed} data-pressed={source || failed} disabled={!loaded || failed || importing}
       title={!loaded ? "Markdown source is available once the editor loads" : failed ? "Rendered editing is unavailable; the Markdown source stays open" : undefined}
       className="data-[pressed=true]:bg-kh-bg-hover data-[pressed=true]:text-kh-text" onClick={() => toggleSource.current()}>
       <FileCode2 className="h-4 w-4" aria-hidden="true" />
@@ -859,13 +930,18 @@ function CurrentDocument({ detail, markdown, metadata, revisionId, userId, perso
           change({ title: carryTitle(before, after, content.title), markdown: next });
         }} className={MARKDOWN_SOURCE_FIELD} />}
     </div>
-    {editable && ready && !recovery && !failed && !source && !content.markdown && (
-      <NoteTemplates key={detail.inspectorData.documentId} userId={userId} workspaceId={detail.inspectorData.workspaceId} getEditor={() => editor.current} />
+    {ready && !recovery && !failed && !source && (importing || (editable && !content.markdown)) && (
+      // One quiet list under the prompt. Pulled out by the buttons' padding, so their icons stand on the text's edge.
+      <div data-note-start="" className="-ml-3 flex flex-col items-start">
+        {(importing || canImportInto(content)) && <ImportMarkdown onImport={importFile} />}
+        {editable && !content.markdown && <NoteTemplates key={detail.inspectorData.documentId} userId={userId}
+          workspaceId={detail.inspectorData.workspaceId} getEditor={() => editor.current} />}
+        {editable && status === "saved" && !detail.pageIcon && detail.inspectorData.selectedRevisionNo === 1 &&
+          savedRevision === revisionId && content.title === "Untitled" && !content.markdown &&
+          <ArchiveEmptyNote cancel workspaceId={detail.inspectorData.workspaceId} documentId={detail.inspectorData.documentId}
+            sourceId={detail.inspectorData.sourceId} revisionId={revisionId} />}
+      </div>
     )}
-    {editable && ready && !recovery && status === "saved" && !detail.pageIcon && detail.inspectorData.selectedRevisionNo === 1 &&
-      savedRevision === revisionId && content.title === "Untitled" && !content.markdown &&
-      <ArchiveEmptyNote cancel workspaceId={detail.inspectorData.workspaceId} documentId={detail.inspectorData.documentId}
-        sourceId={detail.inspectorData.sourceId} revisionId={revisionId} />}
   </>;
   function replaceLinks(expected: string, markdown: string) {
     if (!editable || !authorization.current || recovery || composing.current || discardingRef.current) return false;
