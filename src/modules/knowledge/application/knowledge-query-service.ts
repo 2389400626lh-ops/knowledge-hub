@@ -70,12 +70,16 @@ export interface KnowledgeQueryService {
   listSources(caller: CallerContext, workspaceId: string, input?: { includeArchived?: boolean }): Promise<SourceView[]>;
   getSource(caller: CallerContext, sourceId: string, input?: { includeArchived?: boolean }): Promise<SourceView>;
   listTree(caller: CallerContext, sourceId: string, input?: { includeArchived?: boolean }): Promise<KnowledgeTreeItem[]>;
-  /** Load a Source's tree and current revisions for all its documents in one unit of work. */
-  listSourceCurrentRevisions(
+  /** Stream a Source's tree and current revisions in bounded batches inside one unit of work. */
+  visitSourceCurrentRevisions(
     caller: CallerContext,
     sourceId: string,
-    input?: { includeArchived?: boolean },
-  ): Promise<{ tree: KnowledgeTreeItem[]; revisionsByDocumentId: Map<string, KnowledgeRevisionView> }>;
+    visitor: (
+      tree: readonly KnowledgeTreeItem[],
+      batch: ReadonlyArray<{ node: Extract<KnowledgeTreeItem, { type: "document" }>; revision: KnowledgeRevisionView }>,
+    ) => void,
+    input?: { includeArchived?: boolean; batchSize?: number },
+  ): Promise<void>;
   getDocument(caller: CallerContext, documentId: string, input?: { includeArchived?: boolean }): Promise<{ documentId: string; sourceId: string; workspaceId: string; status: "ACTIVE" | "ARCHIVED"; pageIcon: string | null; lock: DocumentLockView | null; currentRevision: KnowledgeRevisionView }>;
   /** Where each readable document lives, in one unit of work and without its revision; unreadable IDs are absent. */
   locateDocuments(caller: CallerContext, documentIds: readonly string[], input?: { includeArchived?: boolean }): Promise<Map<string, { sourceId: string; workspaceId: string }>>;
@@ -201,37 +205,49 @@ export class KnowledgeQueryServiceImpl implements KnowledgeQueryService {
     });
   }
 
-  async listSourceCurrentRevisions(
+  async visitSourceCurrentRevisions(
     caller: CallerContext,
     sourceId: string,
-    input: { includeArchived?: boolean } = {},
-  ): Promise<{ tree: KnowledgeTreeItem[]; revisionsByDocumentId: Map<string, KnowledgeRevisionView> }> {
+    visitor: (
+      tree: readonly KnowledgeTreeItem[],
+      batch: ReadonlyArray<{ node: Extract<KnowledgeTreeItem, { type: "document" }>; revision: KnowledgeRevisionView }>,
+    ) => void,
+    input: { includeArchived?: boolean; batchSize?: number } = {},
+  ): Promise<void> {
     const includeArchived = input.includeArchived ?? false;
-    return readAsCaller(this.unitOfWork, caller, async (repositories) => {
+    const batchSize = Math.max(1, input.batchSize ?? 200);
+    await readAsCaller(this.unitOfWork, caller, async (repositories) => {
       await syncCallerIdentity(repositories.users, caller);
       const policy = await requireSourcePolicy(repositories, sourceId);
       await repositories.workspaceAccess.requireMembership(caller, policy.workspaceId);
-      if (!includeArchived && policy.status !== "ACTIVE") {
-        return { tree: [], revisionsByDocumentId: new Map() };
-      }
+      if (!includeArchived && policy.status !== "ACTIVE") return;
       const nodes = await repositories.tree.listBySource(sourceId);
       const tree = nodes.flatMap((node) => {
         const item = toTreeItem(node, includeArchived);
         return item ? [item] : [];
       });
-      const documentNodes = tree.filter((node) => node.type === "document");
-      const revisionIds = [...new Set(documentNodes.map((node) => node.currentRevisionId))];
-      const revisions = revisionIds.length > 0 ? await repositories.revisions.findByIds(revisionIds) : [];
-      const revisionsById = new Map(revisions.map((revision) => [revision.id, revision]));
-      const revisionsByDocumentId = new Map<string, KnowledgeRevisionView>();
-      for (const node of documentNodes) {
-        const current = revisionsById.get(node.currentRevisionId);
-        if (!current || current.documentId !== node.documentId) {
-          throw new IntegrityViolationError("Document current revision is missing.");
+      const documentNodes = tree.filter((node): node is Extract<KnowledgeTreeItem, { type: "document" }> => node.type === "document");
+      for (let start = 0; start < documentNodes.length; start += batchSize) {
+        const slice = documentNodes.slice(start, start + batchSize);
+        const revisionIds = [...new Set(slice.map((node) => node.currentRevisionId))];
+        const revisions = await repositories.revisions.findByIds(revisionIds);
+        const revisionsById = new Map(revisions.map((revision) => [revision.id, revision]));
+        const resolved: Array<{ node: Extract<KnowledgeTreeItem, { type: "document" }>; revision: KnowledgeRevisionView }> = [];
+        for (const node of slice) {
+          let current = revisionsById.get(node.currentRevisionId);
+          if (!current || current.documentId !== node.documentId) {
+            // Under READ COMMITTED, a concurrent autosave can advance current_revision_id
+            // and prune the previous WORKING revision between listBySource and findByIds.
+            const latest = await repositories.revisions.findCurrent(node.documentId);
+            if (!latest || latest.documentId !== node.documentId) {
+              throw new IntegrityViolationError("Document current revision is missing.");
+            }
+            current = latest;
+          }
+          resolved.push({ node, revision: toRevisionView(current) });
         }
-        revisionsByDocumentId.set(node.documentId, toRevisionView(current));
+        visitor(tree, resolved);
       }
-      return { tree, revisionsByDocumentId };
     });
   }
 

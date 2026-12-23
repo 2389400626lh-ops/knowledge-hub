@@ -23,7 +23,27 @@ function extractZipFiles(zip: Uint8Array): Map<string, string> {
   return files;
 }
 
-function buildFixture(docCount: number, options: { member?: boolean; dropLastRevision?: boolean } = {}) {
+type FakeRevision = {
+  id: string;
+  documentId: string;
+  revisionNo: number;
+  title: string;
+  markdown: string;
+  metadata: Record<string, unknown>;
+  contentHash: string;
+  createdBy: string;
+  createdAt: Date;
+};
+
+function buildFixture(
+  docCount: number,
+  options: {
+    member?: boolean;
+    dropLastRevision?: boolean;
+    fallbackLastRevision?: FakeRevision;
+    markdownFor?: (index: number) => string;
+  } = {},
+) {
   const member = options.member ?? true;
   const sourcePolicy = {
     id: "src-1",
@@ -66,17 +86,7 @@ function buildFixture(docCount: number, options: { member?: boolean; dropLastRev
   };
 
   const treeNodes: unknown[] = [folderRoot, folderNested];
-  const revisionsById = new Map<string, {
-    id: string;
-    documentId: string;
-    revisionNo: number;
-    title: string;
-    markdown: string;
-    metadata: Record<string, unknown>;
-    contentHash: string;
-    createdBy: string;
-    createdAt: Date;
-  }>();
+  const revisionsById = new Map<string, FakeRevision>();
 
   for (let i = 1; i <= docCount; i++) {
     const docId = `doc-${i}`;
@@ -102,7 +112,7 @@ function buildFixture(docCount: number, options: { member?: boolean; dropLastRev
         documentId: docId,
         revisionNo: i,
         title: `Doc ${i}`,
-        markdown: `Body for document ${i}.`,
+        markdown: options.markdownFor ? options.markdownFor(i) : `Body for document ${i}.`,
         metadata: { order: i },
         contentHash: `hash-${i}`,
         createdBy: "user-1",
@@ -129,7 +139,11 @@ function buildFixture(docCount: number, options: { member?: boolean; dropLastRev
       findById: vi.fn(async () => null),
     },
     revisions: {
-      findCurrent: vi.fn(async () => null),
+      findCurrent: vi.fn(async (documentId: string) =>
+        options.fallbackLastRevision && options.fallbackLastRevision.documentId === documentId
+          ? options.fallbackLastRevision
+          : null,
+      ),
       findByIds: vi.fn(async (ids: readonly string[]) =>
         ids.flatMap((id) => {
           const found = revisionsById.get(id);
@@ -155,7 +169,7 @@ describe("workspaceExport batched reads (#547)", () => {
     const zip = await workspaceExport(queries, caller, "ws-1");
     const files = extractZipFiles(zip);
 
-    // 1 read for listSources + 1 read for listSourceCurrentRevisions (constant w.r.t. docCount).
+    // 1 read for listSources + 1 read for visitSourceCurrentRevisions (constant w.r.t. docCount).
     expect(uow.read).toHaveBeenCalledTimes(2);
     expect(uow.run).not.toHaveBeenCalled();
     expect(repositories.workspaceAccess.requireMembership).toHaveBeenCalledTimes(2);
@@ -200,12 +214,56 @@ describe("workspaceExport batched reads (#547)", () => {
     expect(JSON.parse(files.get("manifest.json")!).documents).toEqual([]);
   });
 
-  it("throws IntegrityViolationError when a document's current revision is missing", async () => {
-    const { queries } = buildFixture(3, { dropLastRevision: true });
+  it("re-resolves via findCurrent when a concurrent autosave pruned the revision ID returned by listBySource", async () => {
+    const fallback: FakeRevision = {
+      id: "rev-3-fresh",
+      documentId: "doc-3",
+      revisionNo: 4,
+      title: "Doc 3 (saved)",
+      markdown: "Freshly autosaved body.",
+      metadata: { order: 3 },
+      contentHash: "hash-3-fresh",
+      createdBy: "user-1",
+      createdAt: new Date("2026-12-23T00:01:00Z"),
+    };
+    const { queries, repositories } = buildFixture(3, {
+      dropLastRevision: true,
+      fallbackLastRevision: fallback,
+    });
+
+    const zip = await workspaceExport(queries, caller, "ws-1");
+    const files = extractZipFiles(zip);
+    const manifest = JSON.parse(files.get("manifest.json")!) as {
+      documents: Array<{ documentId: string; path: string; revisionNo: number }>;
+    };
+
+    expect(repositories.revisions.findCurrent).toHaveBeenCalledTimes(1);
+    expect(repositories.revisions.findCurrent).toHaveBeenCalledWith("doc-3");
+    expect(manifest.documents[2]).toMatchObject({ documentId: "doc-3", revisionNo: 4 });
+    expect(files.get(manifest.documents[2]!.path)).toContain("Freshly autosaved body.");
+  });
+
+  it("throws IntegrityViolationError when both findByIds and findCurrent miss a document's current revision", async () => {
+    const { queries, repositories } = buildFixture(3, { dropLastRevision: true });
 
     await expect(workspaceExport(queries, caller, "ws-1")).rejects.toMatchObject({
       code: "INTEGRITY_VIOLATION",
     });
+    expect(repositories.revisions.findCurrent).toHaveBeenCalledWith("doc-3");
+  });
+
+  it("stops fetching subsequent batches as soon as the 64 MiB export cap is crossed", async () => {
+    const largeChunk = "x".repeat(400 * 1024);
+    const { queries, repositories } = buildFixture(250, {
+      markdownFor: () => largeChunk,
+    });
+
+    await expect(workspaceExport(queries, caller, "ws-1")).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+    });
+    // Batch size is 200 and 200 * 400 KiB (~80 MiB) exceeds 64 MiB during batch 1,
+    // so batch 2 (docs 201..250) must never be fetched.
+    expect(repositories.revisions.findByIds).toHaveBeenCalledTimes(1);
   });
 
   it("denies export when the caller lacks workspace membership", async () => {
