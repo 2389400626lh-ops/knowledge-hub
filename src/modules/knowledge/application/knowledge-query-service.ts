@@ -78,7 +78,7 @@ export interface KnowledgeQueryService {
       tree: readonly KnowledgeTreeItem[],
       batch: ReadonlyArray<{ node: Extract<KnowledgeTreeItem, { type: "document" }>; revision: KnowledgeRevisionView }>,
     ) => void,
-    input?: { includeArchived?: boolean; batchSize?: number },
+    input?: { includeArchived?: boolean },
   ): Promise<void>;
   getDocument(caller: CallerContext, documentId: string, input?: { includeArchived?: boolean }): Promise<{ documentId: string; sourceId: string; workspaceId: string; status: "ACTIVE" | "ARCHIVED"; pageIcon: string | null; lock: DocumentLockView | null; currentRevision: KnowledgeRevisionView }>;
   /** Where each readable document lives, in one unit of work and without its revision; unreadable IDs are absent. */
@@ -212,10 +212,12 @@ export class KnowledgeQueryServiceImpl implements KnowledgeQueryService {
       tree: readonly KnowledgeTreeItem[],
       batch: ReadonlyArray<{ node: Extract<KnowledgeTreeItem, { type: "document" }>; revision: KnowledgeRevisionView }>,
     ) => void,
-    input: { includeArchived?: boolean; batchSize?: number } = {},
+    input: { includeArchived?: boolean } = {},
   ): Promise<void> {
     const includeArchived = input.includeArchived ?? false;
-    const batchSize = Math.max(1, input.batchSize ?? 200);
+    // Limit read-ahead before the visitor checks the export cap. At 3.5 MiB per
+    // saved document, 16 revisions hold up to 56 MiB of Markdown per query.
+    const batchSize = 16;
     await readAsCaller(this.unitOfWork, caller, async (repositories) => {
       await syncCallerIdentity(repositories.users, caller);
       const policy = await requireSourcePolicy(repositories, sourceId);

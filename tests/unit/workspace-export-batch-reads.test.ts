@@ -162,7 +162,7 @@ function buildFixture(
 }
 
 describe("workspaceExport batched reads (#547)", () => {
-  it("authorizes once per Source and loads all n current revisions in one batched read", async () => {
+  it("authorizes once per Source and loads current revisions in bounded batches", async () => {
     const docCount = 25;
     const { queries, uow, repositories } = buildFixture(docCount);
 
@@ -173,8 +173,7 @@ describe("workspaceExport batched reads (#547)", () => {
     expect(uow.read).toHaveBeenCalledTimes(2);
     expect(uow.run).not.toHaveBeenCalled();
     expect(repositories.workspaceAccess.requireMembership).toHaveBeenCalledTimes(2);
-    expect(repositories.revisions.findByIds).toHaveBeenCalledTimes(1);
-    expect(repositories.revisions.findByIds.mock.calls[0]?.[0]).toHaveLength(docCount);
+    expect(repositories.revisions.findByIds.mock.calls.map(([ids]) => ids.length)).toEqual([16, 9]);
     expect(repositories.revisions.findCurrent).not.toHaveBeenCalled();
     expect(repositories.documents.findById).not.toHaveBeenCalled();
 
@@ -253,7 +252,7 @@ describe("workspaceExport batched reads (#547)", () => {
   });
 
   it("stops fetching subsequent batches as soon as the 64 MiB export cap is crossed", async () => {
-    const largeChunk = "x".repeat(400 * 1024);
+    const largeChunk = "x".repeat(3.5 * 1024 * 1024);
     const { queries, repositories } = buildFixture(250, {
       markdownFor: () => largeChunk,
     });
@@ -261,9 +260,8 @@ describe("workspaceExport batched reads (#547)", () => {
     await expect(workspaceExport(queries, caller, "ws-1")).rejects.toMatchObject({
       code: "VALIDATION_ERROR",
     });
-    // Batch size is 200 and 200 * 400 KiB (~80 MiB) exceeds 64 MiB during batch 1,
-    // so batch 2 (docs 201..250) must never be fetched.
-    expect(repositories.revisions.findByIds).toHaveBeenCalledTimes(1);
+    // Document 19 crosses the cap. Do not fetch the remaining hundreds of large revisions.
+    expect(repositories.revisions.findByIds.mock.calls.map(([ids]) => ids.length)).toEqual([16, 16]);
   });
 
   it("denies export when the caller lacks workspace membership", async () => {

@@ -25,10 +25,10 @@ export async function workspaceExport(queries: KnowledgeQueryService, caller: Ca
             visited.add(parent);
             const folder = nodesById.get(parent);
             if (!folder) break;
-            folders.unshift(exportName(folder.label, folder.id));
+            folders.push(exportName(folder.label, folder.id));
             parent = folder.parentId;
           }
-          const path = [exportName(source.name, source.id), ...folders, `${exportName(revision.title, node.documentId)}.md`].join("/");
+          const path = [exportName(source.name, source.id), ...folders.reverse(), `${exportName(revision.title, node.documentId)}.md`].join("/");
           const content = exportMarkdown(revision);
           bytes += Buffer.byteLength(content);
           if (bytes > 64 * 1024 * 1024 || files.length >= 9999) {
